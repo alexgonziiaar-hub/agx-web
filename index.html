@@ -5051,36 +5051,20 @@ let rutModo=null;
 ICO.escudo='<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M10 2.5l6 2.5v4.5c0 3.8-2.6 6.5-6 8-3.4-1.5-6-4.2-6-8V5z"/><path d="M7.3 10l1.8 1.8L12.8 8" stroke-linecap="round"/></svg>';
 ICO.sol='<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="3.5"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4"/></svg>';
 ICO.luna='<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M16 12.5A7 7 0 017.5 4a7 7 0 108.5 8.5z"/></svg>';
-function cuentaEstado(st){ return evaluarCuenta((st||state).cuenta,(st||state).trades,iso(new Date())); }
+// La cuenta de fondeo se quitó del diario (dic 2026): nada la usa. Los datos que hubiera guardados se conservan.
+function cuentaEstado(){ return null; }
 function estRutinas(){ if(!state.rutinas || typeof state.rutinas!=='object') state.rutinas={}; return state.rutinas; }
-const ESTADO_TXT={ok:'Cuenta sana',aviso:'Margen justo',peligro:'Margen crítico',quemada:'Drawdown superado',objetivo:'Objetivo conseguido',limite:'Límite diario superado'};
 
-/* --- Medidor de la cuenta de fondeo (sistema 3D): un canal que va del suelo (el drawdown, a la izquierda) al máximo entre el pico y la posición.
-   El relleno llega hasta donde está la cuenta (--pos) y el banderín marca el pico o el inicio desde el que se mide el drawdown (--pico).
-   Solo presentación: los datos salen de evaluarCuenta(). --- */
-function medidorCuenta(ev,cls){
-  const lo=ev.suelo, hi=Math.max(ev.pico,ev.pnl,lo+ev.c.ddMax), rg=(hi-lo)||1, pc=x=>Math.max(0,Math.min(100,(x-lo)/rg*100)).toFixed(1);
-  return `<span class="cta-pista${cls?' '+cls:''}" style="--pos:${pc(ev.pnl)}%;--pico:${pc(ev.pico)}%"><span style="width:${pc(ev.pnl)}%"></span><i class="cta-m dev"></i><i class="cta-m pico"></i><i class="cta-m pos"></i></span>`;
-}
-/* --- Franja de hoy: cuenta y rutina en el resumen --- */
+/* --- Franja de hoy: la rutina en el resumen --- */
 function pintarHoy(){
   const el=$('#hoy-fila'); if(!el) return;
-  const ev=cuentaEstado(), hoyI=iso(new Date()), r=rutinaNormal(estRutinas()[hoyI]);
-  let cuenta='';
-  if(ev){
-    cuenta=`<a class="hoy-card cta-${ev.estado}" href="${hrefSub('plan')}" aria-label="Cuenta de fondeo: ${ESTADO_TXT[ev.estado]}, margen ${fmtValor(Math.round(ev.margen))}">
-      <span class="hoy-ico">${ICO.escudo}</span>
-      <span class="hoy-txt"><b>${ESTADO_TXT[ev.estado]}</b><small>${ev.c.firma?esc(ev.c.firma)+' · ':''}${ev.c.fase==='fondeada'?'fondeada':'evaluación'} · ${fmtUSD(ev.pnl)} acumulado</small></span>
-      <span class="hoy-dato"><b>${fmtValor(Math.round(ev.margen))}</b><small>margen hasta el drawdown</small>${medidorCuenta(ev,'mini')}</span>
-      ${ev.objetivo?`<span class="hoy-dato"><b>${Math.round(ev.objetivo.pct*100)} %</b><small>del objetivo${ev.objetivo.falta?' · faltan '+fmtValor(Math.round(ev.objetivo.falta)):''}</small><span class="hoy-barra obj"><span style="width:${Math.round(ev.objetivo.pct*100)}%"></span></span></span>`:''}
-      ${ev.limiteHoy?`<span class="hoy-dato${ev.limiteHoy.roto?' mal':''}"><b>${fmtUSD(ev.hoyPnl)}</b><small>hoy · límite ${fmtValor(ev.limiteHoy.limite)}</small></span>`:''}</a>`;
-  } else if(!REV) cuenta=`<a class="hoy-card cta-vacia" href="${hrefSub('plan')}"><span class="hoy-ico">${ICO.escudo}</span><span class="hoy-txt"><b>Configura tu cuenta de fondeo</b><small>Drawdown, límite diario y objetivo. El diario te dirá cuánto margen te queda cada día.</small></span><span class="hoy-ir">Configurar${ICO.chev}</span></a>`;
+  const hoyI=iso(new Date()), r=rutinaNormal(estRutinas()[hoyI]);
   const pre=r&&r.pre, post=r&&r.post;
   const rutina=REV?'':`<div class="hoy-card rut">
       <span class="hoy-ico">${ICO.sol}</span>
       <span class="hoy-txt"><b>Tu sesión de hoy</b><small>${pre?`Preparada: sueño ${pre.sueno||'–'}/5, ánimo ${pre.animo||'–'}/5, ${pre.checks.length} de ${RUTINA_PRE.length} comprobaciones.`:'Antes de operar, prepara la sesión. Son treinta segundos.'}${post?` Cerrada con disciplina ${post.disciplina||'–'}/5.`:''}</small></span>
       <span class="hoy-acc"><button type="button" class="boton ${pre?'sec':''} peq" data-accion="rutina" data-modo="pre">${pre?ICO.check+'Preparada':'Preparar sesión'}</button><button type="button" class="boton ${post?'sec':''} peq" data-accion="rutina" data-modo="post">${post?ICO.check+'Cerrada':'Cerrar sesión'}</button></span></div>`;
-  el.innerHTML=cuenta+rutina; el.hidden=!(cuenta||rutina);
+  el.innerHTML=rutina; el.hidden=!rutina;
 }
 
 /* --- Errores con su coste --- */
@@ -5099,12 +5083,10 @@ function abrirRutina(modo){
   if(REV) return;
   rutModo=modo; const hoyI=iso(new Date()), r=rutinaNormal(estRutinas()[hoyI])||{}, p=r.pre||{checks:[]}, q=r.post||{};
   const esc5=(nombre,val,etq)=>`<div class="rut-esc" role="group" aria-label="${etq}"><span class="rut-etq">${etq}</span><div class="rut-botones">${[1,2,3,4,5].map(v=>`<label><input type="radio" name="${nombre}" value="${v}"${val===v?' checked':''}><span>${v}</span></label>`).join('')}</div><span class="rut-ley"><span>${ESCALA[1]}</span><span>${ESCALA[5]}</span></span></div>`;
-  const ev=cuentaEstado();
   const cuerpo=modo==='pre'
     ?`<div class="rut-checks">${RUTINA_PRE.map(([k,t])=>`<label class="pl-check"><input type="checkbox" name="rut-check" value="${k}"${p.checks.includes(k)?' checked':''}><span>${t}</span></label>`).join('')}</div>
       ${esc5('rut-sueno',p.sueno,'¿Cómo has dormido?')}${esc5('rut-animo',p.animo,'¿Cómo llegas de ánimo?')}
-      <div class="campo"><label for="rut-nota">Qué espero hoy (opcional)</label><textarea id="rut-nota" rows="2" maxlength="500" placeholder="Niveles que vigilo, escenario que espero, qué no voy a hacer">${esc(p.nota||'')}</textarea></div>
-      ${ev?`<p class="rut-cuenta">Margen hasta el drawdown: <b>${fmtValor(Math.round(ev.margen))}</b>.${ev.limiteHoy?' Límite de hoy: '+fmtValor(ev.limiteHoy.limite)+'.':''} Riesgo razonable por operación: unos <b>${fmtValor(ev.riesgoSugerido)}</b>.</p>`:''}`
+      <div class="campo"><label for="rut-nota">Qué espero hoy (opcional)</label><textarea id="rut-nota" rows="2" maxlength="500" placeholder="Niveles que vigilo, escenario que espero, qué no voy a hacer">${esc(p.nota||'')}</textarea></div>`
     :`${esc5('rut-disc',q.disciplina,'¿Cómo has cumplido tu plan hoy?')}
       <div class="campo"><label for="rut-mejora">Una mejora concreta para mañana</label><input type="text" id="rut-mejora" maxlength="300" value="${esc(q.mejora||'')}" placeholder="Por ejemplo: no entrar hasta ver la absorción confirmada" autocomplete="off"></div>
       <div class="campo"><label for="rut-nota2">Revisión del día (opcional)</label><textarea id="rut-nota2" rows="3" maxlength="800" placeholder="Qué pasó, qué sentiste, qué repetirías">${esc(q.nota||'')}</textarea></div>
@@ -5125,41 +5107,6 @@ function guardarRutina(){
   toast(pre?'Sesión preparada. Buen trading.':'Sesión cerrada. Mañana, una cosa mejor.');
   // Ojo: aquí rutModo ya es null, así que este análisis automático al cerrar la sesión no se pide nunca (igual que en la web publicada). Activarlo (condición !pre) gasta uno de los análisis del día del alumno: pendiente de decidir con el cliente
   if(rutModo==='post' && SERVIDOR && planGuardado(planNormal(state.plan)) && diasOperados().includes(hoyI)) cargarInformes().then(()=>{ if(iaInfo.ia) pedirAnalisis('dia',hoyI,{auto:true}); }).catch(()=>{});
-}
-
-/* --- Cuenta de fondeo: formulario en Plan e IA --- */
-function panelCuenta(){
-  const c=cuentaNormal(state.cuenta), ro=!!REV, dis=ro?' disabled':'', ev=cuentaEstado();
-  const num=(id,lab,val,suf,ph)=>`<div class="campo pl-num"><label for="${id}">${lab}</label><div class="dinero"><input type="text" inputmode="decimal" id="${id}" value="${val==null?'':String(val).replace('.',',')}" autocomplete="off" placeholder="${ph||''}"${dis}><span aria-hidden="true">${suf}</span></div></div>`;
-  const resumen=ev?`<div class="cta-res cta-${ev.estado}">
-      <div class="cta-fila"><span class="cta-etq">${ESTADO_TXT[ev.estado]}</span><span class="cta-pnl ${clase(ev.pnl)}">${fmtUSD(ev.pnl)}</span></div>
-      <div class="cta-gauge" role="img" aria-label="Margen ${Math.round(ev.pctMargen*100)} % del drawdown"><span class="cta-suelo">Drawdown ${fmtUSD(ev.suelo)}</span>${medidorCuenta(ev)}<span class="cta-pico">${ev.c.ddTipo==='estatico'?'Inicio':'Pico '+fmtUSD(ev.pico)}</span></div>
-      <dl class="cta-datos"><div><dt>Margen</dt><dd>${fmtValor(Math.round(ev.margen))}</dd></div><div><dt>Peor margen</dt><dd>${fmtValor(Math.round(ev.peorMargen))}</dd></div>${ev.objetivo?`<div><dt>Objetivo</dt><dd>${Math.round(ev.objetivo.pct*100)} %</dd></div>`:''}${ev.limiteHoy?`<div><dt>Hoy</dt><dd class="${clase(ev.hoyPnl)}">${fmtUSD(ev.hoyPnl)}</dd></div>`:''}<div><dt>Riesgo razonable</dt><dd>${fmtValor(ev.riesgoSugerido)}</dd></div><div><dt>Días operados</dt><dd>${ev.nDias}</dd></div></dl>
-      <p class="ayuda">Calculado con tus operaciones desde ${c.desde?fechaCorta(c.desde):'el principio'}. Las reglas exactas son las de tu firma: esto es tu copiloto, no su panel.</p></div>`:'';
-  return `<section class="panel entra" aria-labelledby="t-cta"><div class="panel-cab"><h2 id="t-cta">${ICO.escudo}${ro?'Su cuenta de fondeo':'Tu cuenta de fondeo'}</h2><span class="panel-meta">${c.actualizado?'Actualizada el '+fechaLarga(c.actualizado):'Sin configurar'}</span></div>
-    <div class="panel-cuerpo">${resumen}
-      ${ro&&!ev?'<p class="vacio">No ha configurado su cuenta.</p>':''}
-      ${ro?'':`<form id="form-cuenta" class="cta-form" novalidate>
-        <div class="pl-campos">
-          <div class="campo"><label for="ct-firma">Firma</label><input type="text" id="ct-firma" maxlength="60" value="${esc(c.firma)}" placeholder="Apex, Topstep, MFF…" autocomplete="off"></div>
-          ${num('ct-tamano','Tamaño de la cuenta',c.tamano,'$','50000')}
-          ${num('ct-dd','Drawdown máximo',c.ddMax,'$','2500')}
-          <div class="campo"><label for="ct-tipo">Tipo de drawdown</label><select id="ct-tipo">${Object.keys(CUENTA_TIPOS).map(k=>`<option value="${k}"${c.ddTipo===k?' selected':''}>${CUENTA_TIPOS[k]}</option>`).join('')}</select></div>
-          ${num('ct-limite','Límite de pérdida diaria',c.limiteDiario,'$','Sin límite')}
-          ${num('ct-obj','Objetivo de beneficio',c.objetivo,'$','3000')}
-          <div class="campo"><label for="ct-desde">Operando desde</label><input type="date" id="ct-desde" value="${c.desde}"></div>
-          <div class="campo"><label for="ct-fase">Fase</label><select id="ct-fase"><option value="evaluacion"${c.fase==='evaluacion'?' selected':''}>Evaluación</option><option value="fondeada"${c.fase==='fondeada'?' selected':''}>Cuenta fondeada</option></select></div>
-        </div>
-        <label class="pl-check"><input type="checkbox" id="ct-bloqueo"${c.bloqueo?' checked':''}><span>El drawdown se bloquea al llegar al saldo inicial</span></label>
-        <div class="pl-pie"><span class="pl-estado" id="ct-estado" role="status"></span><button type="submit" class="boton">Guardar cuenta</button></div>
-      </form>`}
-    </div></section>`;
-}
-function guardarCuenta(){
-  const v=id=>{ const x=$('#'+id); return x?x.value:''; }, n=id=>{ const x=num(v(id)); return isFinite(x)&&x>0?x:null; };
-  if(!n('ct-dd')){ const e=$('#ct-estado'); if(e) e.textContent='Pon al menos el drawdown máximo.'; return; }
-  state.cuenta=cuentaNormal({firma:v('ct-firma').trim(),tamano:n('ct-tamano'),ddMax:n('ct-dd'),ddTipo:v('ct-tipo'),limiteDiario:n('ct-limite'),objetivo:n('ct-obj'),desde:v('ct-desde'),fase:v('ct-fase'),bloqueo:$('#ct-bloqueo').checked,actualizado:new Date().toISOString()});
-  guardar(); toast('Cuenta guardada'); renderDiario();
 }
 
 /* --- Estadísticas: cómo llegas y cómo te va --- */
@@ -6323,7 +6270,6 @@ function vistaPlan(){
       ${ro?'':`<div class="pl-pie"><span class="pl-estado" id="pl-estado" role="status"></span><button type="submit" class="boton">Guardar plan</button></div>`}
     </form>
     <div class="plan-col">
-      ${panelCuenta()}
       <section class="panel entra" aria-labelledby="t-optimo"><div class="panel-cab"><h2 id="t-optimo">${ro?'Sus':'Tus'} límites óptimos</h2><span class="panel-meta">Hechos con ${ro?'sus':'tus'} operaciones</span></div><div id="optimo"></div></section>
       ${!ro && SERVIDOR?`<section class="panel entra" aria-labelledby="t-coach"><div class="panel-cab"><h2 id="t-coach">AGX Coach en ATAS</h2><span class="panel-meta">Tu plan vigilado en directo</span></div><div class="panel-cuerpo" id="coach-cuerpo" aria-live="polite"><p class="ayuda">Cargando…</p></div></section>`:''}
       <section class="panel entra" aria-labelledby="t-cumple"><div class="panel-cab"><h2 id="t-cumple">Cumplimiento</h2><span class="panel-meta">Últimos 30 días</span></div><div id="cumple"></div></section>
@@ -6332,20 +6278,17 @@ function vistaPlan(){
   </div>`;
 }
 /* Límites óptimos de cada alumno, sacados de sus propias operaciones: se simula cada día cortando en distintos puntos
-   (tras N operaciones, tras N pérdidas seguidas, al perder X $) y se queda el corte que más habría sumado.
-   Si tiene cuenta de fondeo, nunca por encima de lo que la cuenta aguanta. */
+   (tras N operaciones, tras N pérdidas seguidas, al perder X $) y se queda el corte que más habría sumado. */
 function simularCorte(dias,parar){ let tot=0; dias.forEach(d=>{ let ac=0,ra=0; for(let i=0;i<d.length;i++){ if(parar(i,ac,ra)) break; const u=usdOp(d[i]); ac+=u; ra=u<0?ra+1:0; tot+=u; } }); return tot; }
 function planOptimo(){
   const ts=state.trades.filter(t=>!t.ejemplo && t.fecha), por={};
   ts.forEach(t=>{ (por[t.fecha]=por[t.fecha]||[]).push(t); });
   const dias=Object.keys(por).sort().map(f=>ordenarDia(por[f])), nDias=dias.length;
-  const ev=evaluarCuenta(state.cuenta,state.trades,iso(new Date()));
   const r25=v=>Math.max(25,Math.round(v/25)*25);
   const mediana=a=>{ if(!a.length) return null; const s=a.slice().sort((x,y)=>x-y), m=s.length>>1; return s.length%2?s[m]:(s[m-1]+s[m])/2; };
   const pTip=mediana(ts.map(usdOp).filter(u=>u<0).map(Math.abs));
   const real=simularCorte(dias,()=>false), items=[];
   const mejor=(cands,parar)=>{ let b=null; cands.forEach(c=>{ const v=simularCorte(dias,(i,ac,ra)=>parar(c,i,ac,ra)); if(!b || v>b.v+0.5) b={c,v}; }); return b; };
-  const capFondeo=ev && ev.margen>0?Math.min(ev.c.limiteDiario||Infinity,Math.max(25,ev.margen*0.3)):Infinity;
   if(nDias>=8){
     const largo=Math.max(...dias.map(d=>d.length));
     // Operaciones máximas
@@ -6360,20 +6303,14 @@ function planOptimo(){
     if(pTip){
       const cands=[1.5,2,2.5,3,4,5].map(m=>r25(pTip*m)).filter((v,i,a)=>a.indexOf(v)===i);
       const bp=mejor(cands,(L,i,ac)=>ac<=-L);
-      let v=bp && bp.v>real+1?bp.c:r25(pTip*3), txt=bp && bp.v>real+1?`Cortando el día al perder ${fmtValor(bp.c)}, habrías sumado ${fmtUSD(bp.v)} en lugar de ${fmtUSD(real)}.`:`Unas 3 pérdidas típicas tuyas (${fmtValor(Math.round(pTip))} cada una). Más allá ya no es un mal día, es un día roto.`;
-      if(v>capFondeo){ v=Math.floor(capFondeo/25)*25||25; txt+=` Lo bajo a ${fmtValor(v)} para no pasar ${ev.c.limiteDiario&&ev.c.limiteDiario<=ev.margen*0.3?'el límite diario de tu cuenta':'el 30 % del margen que te queda en la cuenta'}.`; }
+      const v=bp && bp.v>real+1?bp.c:r25(pTip*3), txt=bp && bp.v>real+1?`Cortando el día al perder ${fmtValor(bp.c)}, habrías sumado ${fmtUSD(bp.v)} en lugar de ${fmtUSD(real)}.`:`Unas 3 pérdidas típicas tuyas (${fmtValor(Math.round(pTip))} cada una). Más allá ya no es un mal día, es un día roto.`;
       items.unshift({id:'pl-perdida',valor:v,txt});
       let rv=r25(pTip), rt=`Es tu pérdida típica por operación: arriesgar más te saca de tu forma de operar.`;
-      const tope=Math.min(v/2,ev?ev.riesgoSugerido||Infinity:Infinity);
-      if(rv>tope){ rv=Math.max(25,Math.floor(tope/25)*25); rt+=` Ajustado a ${fmtValor(rv)} para que quepan al menos 2 intentos en tu pérdida del día${ev?' y en el margen de tu cuenta':''}.`; }
+      const tope=v/2;
+      if(rv>tope){ rv=Math.max(25,Math.floor(tope/25)*25); rt+=` Ajustado a ${fmtValor(rv)} para que quepan al menos 2 intentos en tu pérdida del día.`; }
       items.splice(1,0,{id:'pl-riesgo',valor:rv,txt:rt});
     }
   } else {
-    if(ev && capFondeo<Infinity){
-      const v=Math.floor(capFondeo/25)*25||25;
-      items.push({id:'pl-perdida',valor:v,txt:`Sale de tu cuenta de fondeo (${ev.c.limiteDiario&&ev.c.limiteDiario<=ev.margen*0.3?'su límite diario':'30 % del margen que te queda'}).`});
-      if(ev.riesgoSugerido) items.push({id:'pl-riesgo',valor:Math.max(25,Math.floor(Math.min(ev.riesgoSugerido,v/2)/25)*25),txt:'Un 10 % del margen de tu cuenta, para aguantar una mala racha.'});
-    }
     items.push({id:'pl-ops',valor:3,txt:'Valor de partida: pocas operaciones y buenas.'});
     items.push({id:'pl-racha',valor:2,txt:'Dos pérdidas seguidas y fuera: el freno contra la revancha.'});
   }
@@ -6385,7 +6322,7 @@ function pintarOptimo(){
   const o=planOptimo(), p=planNormal(state.plan);
   const fv=(id,v)=>v==null?'Sin límite':(OPT_NOMBRE[id][2]?fmtValor(v):String(v));
   el.innerHTML=`<div class="panel-cuerpo">
-    <p class="ayuda">${o.calculado?`Calculado con tus ${o.nDias} días operados: qué habría pasado si hubieras parado antes.`:`Valores de partida${state.cuenta&&cuentaActiva(cuentaNormal(state.cuenta))?' según tu cuenta de fondeo':''}. Con 8 días operados se calculan con tus propias operaciones.`} El AGX Coach los vigila en ATAS en cuanto los guardas.</p>
+    <p class="ayuda">${o.calculado?`Calculado con tus ${o.nDias} días operados: qué habría pasado si hubieras parado antes.`:`Valores de partida. Con 8 días operados se calculan con tus propias operaciones.`} El AGX Coach los vigila en ATAS en cuanto los guardas.</p>
     <ul class="reglas">${o.items.map(it=>{ const [nom,k]=OPT_NOMBRE[it.id], act=p[k], igual=act!=null && Math.abs(act-it.valor)<0.01;
       return `<li class="${igual?'ok':''}"><span class="r-ico" aria-hidden="true">${igual?ICO.check:'•'}</span><div><b>${nom}: ${fv(it.id,it.valor)}</b>${!igual?`<span class="ayuda"> · ahora: ${fv(it.id,act)}</span>`:''}<p>${esc(it.txt)}</p></div></li>`; }).join('')}</ul>
     ${REV?'':`<div class="pl-pie"><span></span><button type="button" class="boton sec" data-accion="plan-optimo">Usar estos límites</button></div>`}
@@ -6404,7 +6341,7 @@ function trasPlan(){
   const f=$('#form-plan');
   if(f && !REV) f.addEventListener('submit',e=>{ e.preventDefault(); guardarPlan(); });
   if(f && !REV) f.addEventListener('input',()=>{ const s=$('#pl-estado'); if(s) s.textContent='Cambios sin guardar'; });
-  const fc=$('#form-cuenta'); if(fc) fc.addEventListener('submit',e=>{ e.preventDefault(); guardarCuenta(); });
+
 }
 /* AGX Coach: clave personal para que el indicador de ATAS lea el plan y mande las operaciones al diario */
 let coachEstado=null, coachClaveNueva=null;
@@ -7968,7 +7905,7 @@ function resumenAlumno(a){
   const temas=(a.datos && a.datos.temas)||{}; let dom=0;
   TEMAS.forEach(t=>{ const pr=temas[t.id]; if(pr) dom+=Math.min(pr.mejor,nTema(t.id)); });
   return { n:ts.length, nMes:mes.length, usdMes:mes.reduce((s,t)=>s+calc(t).usd,0), semana:ts.filter(t=>enSemana(t.fecha)).length,
-    sinCom:ts.filter(t=>!t.comentario).length, ult:ts.reduce((m,t)=>t.fecha>m?t.fecha:m,''), form:progresoRuta(a.datos||{}).pct, dir:progresoDirectos(a.datos||{}), plan:resumenPlan(a), cuenta:evaluarCuenta(a.datos&&a.datos.cuenta,(a.datos&&a.datos.trades)||[],iso(new Date())) };
+    sinCom:ts.filter(t=>!t.comentario).length, ult:ts.reduce((m,t)=>t.fecha>m?t.fecha:m,''), form:progresoRuta(a.datos||{}).pct, dir:progresoDirectos(a.datos||{}), plan:resumenPlan(a), cuenta:null };
 }
 function vistaAlumnos(){
   const cab=`<header class="cab-modulo entra"><div><h1>Alumnos</h1><p class="sub">Las operaciones de cada alumno con su captura de ATAS. Entra en uno para revisar su diario y dejarle comentarios.</p></div>${adminLista?'<input type="search" class="al-buscar" id="al-buscar" placeholder="Buscar alumno" aria-label="Buscar alumno">':''}</header>`;
@@ -7985,7 +7922,7 @@ function vistaAlumnos(){
   const cards=lista.map(({a,r},k)=>`<a class="al-card entra" style="animation-delay:${Math.min(k,12)*0.03}s" href="#alumnos/${encodeURIComponent(a.id)}" data-nombre="${esc(a.nombre)}">
       <span class="al-top">${avatarR({discord_id:a.id,nombre:a.nombre,avatar_url:a.avatar})}<span class="al-quien"><b class="al-nom">${esc(a.nombre)}</b><span class="al-sub">${r.ult?'Última operación: '+fechaCorta(r.ult):'Sin operaciones todavía'}</span></span></span>
       <span class="al-stats"><span><b>${r.nMes}</b>ops. este mes</span><span class="${claseO(r.usdMes)}"><b>${r.nMes?fmtUSD(r.usdMes):MENOS}</b>resultado del mes</span><span><b>${Math.round(r.form*100)} %</b>formación</span></span>
-      ${r.cuenta?`<span class="al-cta">${ESTADO_TXT[r.cuenta.estado]} · margen <b>${fmtValor(Math.round(r.cuenta.margen))}</b>${r.cuenta.objetivo?' · objetivo <b>'+Math.round(r.cuenta.objetivo.pct*100)+' %</b>':''}</span>`:''}
+      
       <span class="al-plan">${r.plan?(r.plan.dias?`Plan cumplido <b>${r.plan.ok} de ${r.plan.dias}</b> días`:'Plan creado, sin días operados'):'Sin plan de trading'}${a.ultimoInforme&&a.ultimoInforme.puntuacion!=null?` · IA <b>${a.ultimoInforme.puntuacion}/10</b>`:''}</span>
       ${r.dir.resp?`<span class="al-plan">Tests de los directos <b>${r.dir.resp} de ${r.dir.total}</b> · ${plural(r.dir.ok,'acierto','aciertos')}</span>`:''}
       ${r.sinCom?`<span class="al-pend">${r.sinCom} ${r.sinCom===1?'operación sin comentar':'operaciones sin comentar'}</span>`:(r.n?'<span class="al-ok">Todo revisado</span>':'')}

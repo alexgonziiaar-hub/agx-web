@@ -1,7 +1,7 @@
 // Agente de IA del plan de trading: Claude revisa si el alumno ha cumplido SU plan y le da acciones concretas.
 // Usa la clave de Claude de Netlify: la del AI Gateway (ANTHROPIC_API_KEY + ANTHROPIC_BASE_URL, que Netlify pone sola)
 // o una clave propia de Anthropic en ANTHROPIC_API_KEY. MODELO_IA es opcional.
-import { planComoTexto, planNormal, usdOp, dolares, importe, riesgoOp, stopOp, rOp, hhmm, horaEn, ERRORES, erroresOp, costeErrores, evaluarCuenta, textoCuenta, textoRutina } from './plan.mjs';
+import { planComoTexto, planNormal, usdOp, dolares, importe, riesgoOp, stopOp, rOp, hhmm, horaEn, ERRORES, erroresOp, costeErrores, textoRutina } from './plan.mjs';
 
 // Haiku 5.5 por defecto: unas 20 veces más barato que Sonnet. Para usar Sonnet, pon MODELO_IA=claude-sonnet-5-5 en Netlify.
 export const MODELO = () => process.env.MODELO_IA || 'claude-haiku-5-5';
@@ -21,7 +21,6 @@ Cómo trabajas:
 - Tutea, en español de España. Tono de mentor directo y cercano, sin rodeos ni relleno. Reconoce lo que ha hecho bien.
 - Cada operación trae, si el alumno lo apuntó, su stop en puntos, el riesgo en dólares y el resultado en R (resultado entre riesgo). Fíjate en si arriesga siempre lo mismo, si opera sin stop y si alguna pérdida supera el riesgo que apuntó: eso suele ser un stop movido o una salida tarde.
 - El alumno marca en cada operación los errores que cree haber cometido (FOMO, revancha, stop movido…). Úsalos: son su propia confesión y valen más que tu suposición. Si una operación perdedora no lleva error marcado pero rompe una regla, señálalo.
-- Si tiene cuenta de fondeo, el margen hasta el drawdown es su capital real. Relaciona el riesgo que asume con ese margen y avisa si se está jugando la cuenta.
 - Si preparó o cerró la sesión (sueño, ánimo, comprobaciones, mejora para mañana), cruza ese estado con lo que hizo. Si prometió una mejora el día anterior, comprueba si la cumplió.
 - Si recibes capturas de ATAS, mira cada una: ¿se ve lo que dice el setup (absorción, imbalances, patrón) en la dirección en la que entró? ¿El stop apuntado tiene sentido con lo que se ve? Sé concreto y breve en cada captura, y di cuando no se puede apreciar. Nunca inventes lo que no se ve.
 - Si faltan datos (pocas operaciones, sin notas, sin hora, sin stop), dilo y no supongas.
@@ -93,8 +92,6 @@ export function construirPrompt({ nombre, tipo, desde, hasta, plan, periodo, tra
     const tr = textoRutina(rutinas && rutinas[d.fecha]);
     if (tr) l.push(`  Rutina del día: ${tr}`);
   });
-  const ev = evaluarCuenta(cuenta, todas || trades, hasta);
-  if (ev) { l.push('', 'CUENTA DE FONDEO'); textoCuenta(ev).forEach((x) => l.push(x)); }
   const ce = costeErrores(trades);
   if (ce.lista.length) l.push('', 'ERRORES QUE RECONOCE EN EL PERIODO: ' + ce.lista.map((x) => `${ERRORES[x.id].n} (${x.n}, ${dolares(x.u)})`).join('; ') + `. Operaciones limpias: ${ce.nSin} con media ${ce.mediaSin == null ? '—' : dolares(ce.mediaSin)}; con error: ${ce.nCon} con media ${ce.mediaCon == null ? '—' : dolares(ce.mediaCon)}.`);
   if (imagenes && imagenes.length) l.push('', `CAPTURAS: recibes ${imagenes.length} ${imagenes.length === 1 ? 'captura' : 'capturas'} de ATAS, en este orden: ${imagenes.map((x) => x.etiqueta).join('; ')}. Revísalas en el campo "capturas".`);

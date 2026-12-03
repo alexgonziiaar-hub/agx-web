@@ -46,11 +46,7 @@ export const crearManejadorCoach = (obtenerStore, opciones = {}) => async (req) 
     if (ruta === '/api/coach/plan' && req.method === 'GET') {
       const [datos, perfil] = await Promise.all([store.get(`u/${al.id}/datos`, { type: 'json' }), store.get(`u/${al.id}/perfil`, { type: 'json' })]);
       const plan = planNormal(datos?.plan);
-      // De la cuenta de fondeo solo lo que sirve para avisar en directo
-      const c = datos?.cuenta && typeof datos.cuenta === 'object' ? datos.cuenta : null;
-      const n = (v) => { const x = Number(v); return isFinite(x) && x > 0 ? x : null; };
-      const cuenta = c ? { firma: String(c.firma || '').slice(0, 60), limiteDiario: n(c.limiteDiario), ddMax: n(c.ddMax) } : null;
-      return json({ nombre: perfil?.nombre || 'Alumno', guardado: planGuardado(plan), plan, cuenta });
+      return json({ nombre: perfil?.nombre || 'Alumno', guardado: planGuardado(plan), plan });
     }
 
     if (ruta === '/api/coach/operaciones' && req.method === 'POST') {
