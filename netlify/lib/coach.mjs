@@ -5,6 +5,7 @@
 // Las operaciones del Coach se guardan aparte del diario y se mezclan al leerlo (GET /api/datos) y al guardarlo
 // (PUT /api/datos). Así el navegador del alumno, que sube el diario entero, nunca borra una operación que todavía no había visto.
 import { createHash, randomBytes } from 'node:crypto';
+import { ERRORES } from './plan.mjs';
 
 export const MAX_OPS_COACH = 3000;   // operaciones del Coach que se conservan por alumno
 export const MAX_OPS_ENVIO = 200;    // operaciones por envío
@@ -97,6 +98,8 @@ export function normalizarOpCoach(o, zona) {
   const stop = num(o.stop); if (stop != null && stop > 0) t.stop = r2(stop);
   const riesgo = num(o.riesgo); if (riesgo != null && riesgo > 0) t.riesgo = r2(riesgo);
   if (o.cuenta) t.cuenta = String(o.cuenta).slice(0, 40);
+  // Errores que el Coach vio en directo (revancha, sobreoperar, sin stop...): solo los del catálogo del diario
+  if (Array.isArray(o.errores)) { const e = [...new Set(o.errores.map(String).filter((x) => ERRORES[x]))]; if (e.length) t.errores = e; }
   return t;
 }
 

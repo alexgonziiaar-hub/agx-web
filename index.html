@@ -6012,7 +6012,7 @@ function fechaLarga(s){ const d=new Date(s); return isNaN(d) ? '' : d.getDate()+
 function rutaBase(){ return REV ? '#alumnos/'+encodeURIComponent(REV.id) : '#diario'; }
 function hrefSub(s){ return rutaBase()+(s==='resumen'?'':'/'+s); }
 function diasOperados(){ return Array.from(new Set(state.trades.map(t=>t.fecha))).sort(); }
-function incompletas(){ const st=planNormal(state.plan).conStop; return state.trades.filter(t=>t.origen==='atas' && (!t.setup || !String(t.nota||'').trim() || (st && !stopOp(t)))).sort((a,b)=>(b.hEnt||0)-(a.hEnt||0)); }
+function incompletas(){ const st=planNormal(state.plan).conStop; return state.trades.filter(t=>deATAS(t) && (!t.setup || !String(t.nota||'').trim() || (st && !stopOp(t)))).sort((a,b)=>(b.hEnt||0)-(a.hEnt||0)); }
 function refrescarDiario(){ if(ruta!=='diario' && !(ruta==='alumnos' && REV)) return; if(subDiario==='resumen' && $('#hero-neto')) pintarDatos(); else renderDiario(); }
 async function asegurarGuardado(){ if(SERVIDOR && tGuardar){ clearTimeout(tGuardar); tGuardar=null; await subirDatos(false); } }
 
@@ -6078,8 +6078,11 @@ function cerrarImp(){
 }
 function impSeleccion(){
   const e=impEstado, sel=e.ops.filter(t=>e.cuentas.length<2 || e.sel.has(t.cuenta||''));
-  return {sel,nuevos:sel.filter(t=>!e.claves.has(t.clave))};
+  // Fuera también las que el AGX Coach ya apuntó solo (misma entrada con menos de 2 s de diferencia)
+  const yaCoach=t=>t.hEnt && state.trades.some(x=>x.origen==='coach' && x.inst===t.inst && x.dir===t.dir && Number(x.ct)===Number(t.ct) && x.hEnt && Math.abs(x.hEnt-t.hEnt)<2000);
+  return {sel,nuevos:sel.filter(t=>!e.claves.has(t.clave) && !yaCoach(t))};
 }
+function deATAS(t){ return t.origen==='atas' || t.origen==='coach'; }
 function pintarImp(){
   const c=$('#imp-cuerpo'), p=$('#imp-pie'), e=impEstado; if(!e) return;
   if(e.paso==='inicio' || e.paso==='error'){
@@ -6321,16 +6324,83 @@ function vistaPlan(){
     </form>
     <div class="plan-col">
       ${panelCuenta()}
+      <section class="panel entra" aria-labelledby="t-optimo"><div class="panel-cab"><h2 id="t-optimo">${ro?'Sus':'Tus'} límites óptimos</h2><span class="panel-meta">Hechos con ${ro?'sus':'tus'} operaciones</span></div><div id="optimo"></div></section>
       ${!ro && SERVIDOR?`<section class="panel entra" aria-labelledby="t-coach"><div class="panel-cab"><h2 id="t-coach">AGX Coach en ATAS</h2><span class="panel-meta">Tu plan vigilado en directo</span></div><div class="panel-cuerpo" id="coach-cuerpo" aria-live="polite"><p class="ayuda">Cargando…</p></div></section>`:''}
       <section class="panel entra" aria-labelledby="t-cumple"><div class="panel-cab"><h2 id="t-cumple">Cumplimiento</h2><span class="panel-meta">Últimos 30 días</span></div><div id="cumple"></div></section>
       <section class="panel entra panel-ia" aria-labelledby="t-ia"><div class="panel-cab"><h2 id="t-ia"><span class="ia-chip">IA</span>Agente del plan</h2><span class="panel-meta">Revisa ${ro?'sus':'tus'} días contra ${ro?'su':'tu'} plan</span></div><div id="ia-cuerpo" aria-live="polite"></div></section>
     </div>
   </div>`;
 }
+/* Límites óptimos de cada alumno, sacados de sus propias operaciones: se simula cada día cortando en distintos puntos
+   (tras N operaciones, tras N pérdidas seguidas, al perder X $) y se queda el corte que más habría sumado.
+   Si tiene cuenta de fondeo, nunca por encima de lo que la cuenta aguanta. */
+function simularCorte(dias,parar){ let tot=0; dias.forEach(d=>{ let ac=0,ra=0; for(let i=0;i<d.length;i++){ if(parar(i,ac,ra)) break; const u=usdOp(d[i]); ac+=u; ra=u<0?ra+1:0; tot+=u; } }); return tot; }
+function planOptimo(){
+  const ts=state.trades.filter(t=>!t.ejemplo && t.fecha), por={};
+  ts.forEach(t=>{ (por[t.fecha]=por[t.fecha]||[]).push(t); });
+  const dias=Object.keys(por).sort().map(f=>ordenarDia(por[f])), nDias=dias.length;
+  const ev=evaluarCuenta(state.cuenta,state.trades,iso(new Date()));
+  const r25=v=>Math.max(25,Math.round(v/25)*25);
+  const mediana=a=>{ if(!a.length) return null; const s=a.slice().sort((x,y)=>x-y), m=s.length>>1; return s.length%2?s[m]:(s[m-1]+s[m])/2; };
+  const pTip=mediana(ts.map(usdOp).filter(u=>u<0).map(Math.abs));
+  const real=simularCorte(dias,()=>false), items=[];
+  const mejor=(cands,parar)=>{ let b=null; cands.forEach(c=>{ const v=simularCorte(dias,(i,ac,ra)=>parar(c,i,ac,ra)); if(!b || v>b.v+0.5) b={c,v}; }); return b; };
+  const capFondeo=ev && ev.margen>0?Math.min(ev.c.limiteDiario||Infinity,Math.max(25,ev.margen*0.3)):Infinity;
+  if(nDias>=8){
+    const largo=Math.max(...dias.map(d=>d.length));
+    // Operaciones máximas
+    const bo=mejor(Array.from({length:Math.max(1,Math.min(10,largo)-1)},(_,i)=>i+2),(k,i)=>i>=k);
+    if(bo && bo.v>real+1 && bo.c<largo) items.push({id:'pl-ops',valor:bo.c,txt:`Parando en la ${bo.c}ª operación del día, tus ${nDias} días habrían sumado ${fmtUSD(bo.v)} en lugar de ${fmtUSD(real)}.`});
+    else { const ns=dias.map(d=>d.length).sort((a,b)=>a-b), p=ns[Math.min(ns.length-1,Math.floor(ns.length*0.8))]; items.push({id:'pl-ops',valor:Math.max(2,p),txt:`Cortar antes no te habría mejorado. Este tope solo frena los días en que se te va la mano (operas ${p} o menos en 8 de cada 10 días).`}); }
+    // Pérdidas seguidas
+    const br=mejor([2,3,4],(n,i,ac,ra)=>ra>=n);
+    if(br && br.v>real+1) items.push({id:'pl-racha',valor:br.c,txt:`Tras ${br.c} pérdidas seguidas lo siguiente que haces resta: parando ahí habrías sumado ${fmtUSD(br.v)} en lugar de ${fmtUSD(real)}.`});
+    else items.push({id:'pl-racha',valor:2,txt:'Tus datos no muestran revancha clara tras las pérdidas. Dos seguidas es el freno de seguridad estándar.'});
+    // Pérdida máxima del día
+    if(pTip){
+      const cands=[1.5,2,2.5,3,4,5].map(m=>r25(pTip*m)).filter((v,i,a)=>a.indexOf(v)===i);
+      const bp=mejor(cands,(L,i,ac)=>ac<=-L);
+      let v=bp && bp.v>real+1?bp.c:r25(pTip*3), txt=bp && bp.v>real+1?`Cortando el día al perder ${fmtValor(bp.c)}, habrías sumado ${fmtUSD(bp.v)} en lugar de ${fmtUSD(real)}.`:`Unas 3 pérdidas típicas tuyas (${fmtValor(Math.round(pTip))} cada una). Más allá ya no es un mal día, es un día roto.`;
+      if(v>capFondeo){ v=Math.floor(capFondeo/25)*25||25; txt+=` Lo bajo a ${fmtValor(v)} para no pasar ${ev.c.limiteDiario&&ev.c.limiteDiario<=ev.margen*0.3?'el límite diario de tu cuenta':'el 30 % del margen que te queda en la cuenta'}.`; }
+      items.unshift({id:'pl-perdida',valor:v,txt});
+      let rv=r25(pTip), rt=`Es tu pérdida típica por operación: arriesgar más te saca de tu forma de operar.`;
+      const tope=Math.min(v/2,ev?ev.riesgoSugerido||Infinity:Infinity);
+      if(rv>tope){ rv=Math.max(25,Math.floor(tope/25)*25); rt+=` Ajustado a ${fmtValor(rv)} para que quepan al menos 2 intentos en tu pérdida del día${ev?' y en el margen de tu cuenta':''}.`; }
+      items.splice(1,0,{id:'pl-riesgo',valor:rv,txt:rt});
+    }
+  } else {
+    if(ev && capFondeo<Infinity){
+      const v=Math.floor(capFondeo/25)*25||25;
+      items.push({id:'pl-perdida',valor:v,txt:`Sale de tu cuenta de fondeo (${ev.c.limiteDiario&&ev.c.limiteDiario<=ev.margen*0.3?'su límite diario':'30 % del margen que te queda'}).`});
+      if(ev.riesgoSugerido) items.push({id:'pl-riesgo',valor:Math.max(25,Math.floor(Math.min(ev.riesgoSugerido,v/2)/25)*25),txt:'Un 10 % del margen de tu cuenta, para aguantar una mala racha.'});
+    }
+    items.push({id:'pl-ops',valor:3,txt:'Valor de partida: pocas operaciones y buenas.'});
+    items.push({id:'pl-racha',valor:2,txt:'Dos pérdidas seguidas y fuera: el freno contra la revancha.'});
+  }
+  return {nDias,items,calculado:nDias>=8};
+}
+const OPT_NOMBRE={'pl-perdida':['Pérdida máxima al día','perdidaMaxDia',' $'],'pl-riesgo':['Riesgo por operación','riesgoMaxOp',' $'],'pl-ops':['Operaciones máximas','maxOps',''],'pl-racha':['Paro tras pérdidas seguidas','maxPerdidasSeguidas','']};
+function pintarOptimo(){
+  const el=$('#optimo'); if(!el) return;
+  const o=planOptimo(), p=planNormal(state.plan);
+  const fv=(id,v)=>v==null?'Sin límite':(OPT_NOMBRE[id][2]?fmtValor(v):String(v));
+  el.innerHTML=`<div class="panel-cuerpo">
+    <p class="ayuda">${o.calculado?`Calculado con tus ${o.nDias} días operados: qué habría pasado si hubieras parado antes.`:`Valores de partida${state.cuenta&&cuentaActiva(cuentaNormal(state.cuenta))?' según tu cuenta de fondeo':''}. Con 8 días operados se calculan con tus propias operaciones.`} El AGX Coach los vigila en ATAS en cuanto los guardas.</p>
+    <ul class="reglas">${o.items.map(it=>{ const [nom,k]=OPT_NOMBRE[it.id], act=p[k], igual=act!=null && Math.abs(act-it.valor)<0.01;
+      return `<li class="${igual?'ok':''}"><span class="r-ico" aria-hidden="true">${igual?ICO.check:'•'}</span><div><b>${nom}: ${fv(it.id,it.valor)}</b>${!igual?`<span class="ayuda"> · ahora: ${fv(it.id,act)}</span>`:''}<p>${esc(it.txt)}</p></div></li>`; }).join('')}</ul>
+    ${REV?'':`<div class="pl-pie"><span></span><button type="button" class="boton sec" data-accion="plan-optimo">Usar estos límites</button></div>`}
+  </div>`;
+}
+function aplicarOptimo(){
+  const o=planOptimo();
+  o.items.forEach(it=>{ const i=$('#'+it.id); if(i) i.value=String(it.valor).replace('.',','); });
+  const s=$('#pl-estado'); if(s) s.textContent='Límites óptimos puestos. Revísalos y pulsa Guardar plan.';
+  const f=$('#pl-perdida'); if(f){ f.scrollIntoView({behavior:'smooth',block:'center'}); f.focus(); }
+}
 function trasPlan(){
   const quien=REV?REV.id:'yo';
   if(informesDe!==quien){ informesCache=null; informesDe=null; }
-  pintarCumple(); pintarIA(); pintarCoach();
+  pintarCumple(); pintarIA(); pintarCoach(); pintarOptimo();
   const f=$('#form-plan');
   if(f && !REV) f.addEventListener('submit',e=>{ e.preventDefault(); guardarPlan(); });
   if(f && !REV) f.addEventListener('input',()=>{ const s=$('#pl-estado'); if(s) s.textContent='Cambios sin guardar'; });
@@ -6356,7 +6426,9 @@ async function pintarCoach(recargar){
     return;
   }
   el.innerHTML=`${nueva}<dl class="cta-datos"><div><dt>Estado</dt><dd>${c.ultimaVez?'Conectado':'Esperando a ATAS'}</dd></div><div><dt>Última conexión</dt><dd>${c.ultimaVez?fechaLarga(c.ultimaVez)+' '+hhmm(horaEn(Date.parse(c.ultimaVez),ZONA_NAV)):MENOS}</dd></div>${c.version?`<div><dt>Versión</dt><dd>${esc(c.version)}</dd></div>`:''}</dl>
-    <p class="ayuda">Las operaciones que cierres en ATAS aparecen en tu diario al abrirlo. Después solo te queda ponerles el setup y la nota.</p>
+    ${(()=>{ const hoy=iso(new Date()), co=state.trades.filter(t=>t.origen==='coach'), h=co.filter(t=>t.fecha===hoy), e=co.filter(t=>erroresOp(t).length).length;
+      return co.length?`<p class="ayuda">Ha apuntado <b>${co.length}</b> ${co.length===1?'operación':'operaciones'}${h.length?`, ${h.length} de hoy`:''}${e?`, y ha marcado errores en ${e}`:''}.</p>`:''; })()}
+    <p class="ayuda">Cada operación que cierres en ATAS entra sola en tu diario con su stop y su riesgo, y el Coach marca los errores que vio en directo: revancha tras una pérdida, sobreoperar, operar fuera del plan, tamaño excesivo, entrar sin stop o moverlo en contra. Tú solo pones el setup y la nota.</p>
     <div class="pl-pie"><button type="button" class="enlace" data-accion="coach-desconectar">Desconectar</button><button type="button" class="boton sec" data-accion="coach-conectar">Crear clave nueva</button></div>`;
 }
 async function coachConectar(){
@@ -6499,7 +6571,7 @@ async function pedirAnalisis(tipo,fecha,opc){
 function marcar(nombre,valor){ const r=$(`input[name="${nombre}"][value="${CSS.escape(String(valor))}"]`); $$(`input[name="${nombre}"]`).forEach(x=>{ x.checked=false; }); if(r) r.checked=true; return !!r; }
 function prepararCajon(){
   const caj=$('#cajon'), t=editandoId?state.trades.find(x=>x.id===editandoId):null;
-  const atas=!!(t && t.origen==='atas');
+  const atas=!!(t && deATAS(t));
   caj.classList.toggle('atas',atas);
   $('#t-nueva').textContent=t?(atas?'Completar operación':'Editar operación'):'Nueva operación';
   $('#cajon-desc').textContent=t?(atas?'Pon el setup, el stop, la nota y, si quieres, la captura. Los datos de ATAS no se tocan.':'Corrige lo que necesites y guarda.'):'Rellénala justo después de cerrar, con la captura de ATAS.';
@@ -6531,7 +6603,7 @@ function prepararCajon(){
 }
 function guardarEdicion(t){
   const o=state.trades.find(x=>x.id===editandoId); if(!o) return false;
-  Object.assign(o,o.origen==='atas'?{sesion:t.sesion,setup:t.setup,nota:t.nota,stop:t.stop,riesgo:t.riesgo,errores:t.errores}:t);
+  Object.assign(o,deATAS(o)?{sesion:t.sesion,setup:t.setup,nota:t.nota,stop:t.stop,riesgo:t.riesgo,errores:t.errores}:t);
   if(capturaForm!==capturaOriginal){
     if(capturaForm){ capturas.set(o.id,capturaForm); IDB.set(o.id,capturaForm).catch(()=>{ if(SERVIDOR) toast('No se ha podido subir la captura. Vuelve a guardarla.'); }); }
     else { capturas.delete(o.id); IDB.del(o.id).catch(()=>{}); }
@@ -6539,7 +6611,7 @@ function guardarEdicion(t){
   guardar();
   const quedan=incompletas().length;
   capturaForm=null; capturaOriginal=null; cerrarCajon(); refrescarDiario();
-  toast(o.origen==='atas' && quedan?`Guardada. Te ${quedan===1?'queda 1':'quedan '+quedan} por completar`:'Operación actualizada');
+  toast(deATAS(o) && quedan?`Guardada. Te ${quedan===1?'queda 1':'quedan '+quedan} por completar`:'Operación actualizada');
   return true;
 }
 
@@ -7081,7 +7153,7 @@ function pintarTabla(){
     filas+=`<tr class="op${ab?' abierta':''}" id="fila-${t.id}">
       <td><button type="button" class="chev" data-accion="detalle" data-id="${t.id}" aria-expanded="${ab}" aria-controls="det-${t.id}" aria-label="Ver detalle de la operación del ${fechaCorta(t.fecha)}">${ICO.chev}</button></td>
       <td><button type="button" class="mini-cap" data-accion="ver-captura" data-id="${t.id}" aria-label="Ver captura de ATAS del ${fechaCorta(t.fecha)}"><img data-cap="${t.id}" alt=""></button></td>
-      <td>${fechaTabla(t.fecha)}${t.hEnt?` <span class="hora-op">${horaOp(t)}</span>`:''} ${t.ejemplo?'<span class="etq etq-ej">Ejemplo</span>':''}${t.origen==='atas'?'<span class="etq etq-atas" title="Importada de ATAS">ATAS</span>':''}</td>
+      <td>${fechaTabla(t.fecha)}${t.hEnt?` <span class="hora-op">${horaOp(t)}</span>`:''} ${t.ejemplo?'<span class="etq etq-ej">Ejemplo</span>':''}${t.origen==='coach'?'<span class="etq etq-atas" title="Apuntada sola por el AGX Coach desde ATAS">Coach</span>':(deATAS(t)?'<span class="etq etq-atas" title="Importada de ATAS">ATAS</span>':'')}</td>
       <td>${esc(t.sesion)}</td>
       <td><b>${esc(t.inst)}</b></td>
       <td><span class="etq ${t.dir==='L'?'etq-l':'etq-c'}">${t.dir==='L'?'Largo':'Corto'}</span></td>
@@ -7091,7 +7163,7 @@ function pintarTabla(){
     if(ab){
       const acc=borrando===t.id
         ? `<span>¿Borrar esta operación?</span><button type="button" class="enlace peligro" data-accion="borrar-si" data-id="${t.id}">Sí, borrar</button><button type="button" class="enlace" data-accion="borrar-no">Cancelar</button>`
-        : `<button type="button" class="enlace" data-accion="editar-op" data-id="${t.id}">${t.origen==='atas'?'Completar setup y nota':'Editar operación'}</button><button type="button" class="enlace" data-accion="borrar" data-id="${t.id}">Borrar operación</button>`;
+        : `<button type="button" class="enlace" data-accion="editar-op" data-id="${t.id}">${deATAS(t)?'Completar setup y nota':'Editar operación'}</button><button type="button" class="enlace" data-accion="borrar" data-id="${t.id}">Borrar operación</button>`;
       filas+=`<tr class="detalle" id="det-${t.id}"><td colspan="9"><div class="det-grid">
         <button type="button" class="det-cap" data-accion="ver-captura" data-id="${t.id}" aria-label="Ampliar captura de ATAS"><img data-cap="${t.id}" alt="Captura de ATAS de la entrada"></button>
         <div class="det-info">
@@ -7165,7 +7237,7 @@ function abrirCajon(origen,id){
   ultimoFoco=origen||document.activeElement;
   $('#capa').hidden=false; $('#cajon').hidden=false; document.body.style.overflow='hidden';
   $('#form-error').hidden=true; $$('.campo.invalido').forEach(c=>c.classList.remove('invalido')); pintarCalculo();
-  setTimeout(()=>{ const t=editandoId&&state.trades.find(x=>x.id===editandoId); const f=t&&t.origen==='atas'?($('input[name="f-setup"]:checked')||$('input[name="f-setup"]')):$('#f-fecha'); if(f) f.focus(); },0);
+  setTimeout(()=>{ const t=editandoId&&state.trades.find(x=>x.id===editandoId); const f=t&&deATAS(t)?($('input[name="f-setup"]:checked')||$('input[name="f-setup"]')):$('#f-fecha'); if(f) f.focus(); },0);
 }
 function cerrarCajon(){
   $('#capa').hidden=true; $('#cajon').hidden=true; document.body.style.overflow=''; editandoId=null;
@@ -7969,6 +8041,7 @@ document.addEventListener('click',e=>{
     case 'coach-conectar': coachConectar(); break;
     case 'coach-desconectar': coachDesconectar(); break;
     case 'coach-copiar': coachCopiar(); break;
+    case 'plan-optimo': aplicarOptimo(); break;
     case 'plan-dia': diaPlanSel=b.dataset.fecha; pintarCumple(); pintarIA(); { const s=$(`[data-accion="plan-dia"][data-fecha="${diaPlanSel}"]`); if(s) s.focus(); } break;
     case 'analizar': pedirAnalisis(b.dataset.tipo==='semana'?'semana':'dia',b.dataset.fecha||diasOperados().slice(-1)[0]); break;
     case 'paleta': abrirPaleta(); break;
@@ -8098,7 +8171,7 @@ form.addEventListener('submit',e=>{
   e.preventDefault();
   const t=leerForm(), er=$('#form-error');
   const orig=editandoId?state.trades.find(x=>x.id===editandoId):null;
-  if(orig && orig.origen==='atas') Object.assign(t,{fecha:orig.fecha,ct:orig.ct,inst:orig.inst,dir:orig.dir,usd:orig.usd});
+  if(orig && deATAS(orig)) Object.assign(t,{fecha:orig.fecha,ct:orig.ct,inst:orig.inst,dir:orig.dir,usd:orig.usd});
   const err=validar(t);
   $$('.campo.invalido').forEach(c=>c.classList.remove('invalido'));
   if(err){ er.textContent=err[0]; er.hidden=false; if(err[1]){ const c=$('#'+err[1]); c.classList.add('invalido'); c.scrollIntoView({block:'center',behavior:REDUCIR?'auto':'smooth'}); const f=c.querySelector('input:not([hidden]),button'); if(f) f.focus({preventScroll:true}); } return; }
