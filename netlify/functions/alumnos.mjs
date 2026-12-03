@@ -12,10 +12,11 @@ import { getStore } from '@netlify/blobs';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { idsAlumnos, leerInformes, listaInformes, generarInforme, fechaMadrid } from '../lib/analisis.mjs';
 import { iaActiva } from '../lib/ia.mjs';
+import { comprobarAcceso as comprobarAccesoDiscord } from '../lib/acceso.mjs';
+import { crearClaveCoach, borrarClaveCoach, estadoClaveCoach, mezclarOpsCoach } from '../lib/coach.mjs';
 
 const API = 'https://discord.com/api/v10';
 const CLIENT_ID = process.env.DISCORD_CLIENT_ID || '1566860329240105080';
-const GUILD = process.env.DISCORD_GUILD_ID || '1378071900546400286';
 const COOKIE = 'agx_sesion';
 const DIAS_SESION = 30;
 const RECOMPROBAR_MS = 6 * 3600e3; // cada 6 horas se vuelve a mirar si sigue teniendo acceso
@@ -26,6 +27,7 @@ const esAdmin = (id) => ADMINS().includes(id);
 const idAlumno = (v) => (/^\d{5,25}$/.test(v || '') ? v : null);
 const LIMITE_IA = Number(process.env.LIMITE_IA_DIA || 10); // análisis bajo demanda por alumno y día
 const esFecha = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
+let comprobarAcceso = comprobarAccesoDiscord; // las pruebas pueden cambiarlo (ver crearManejador)
 
 const env = (k) => {
   const v = process.env[k];
@@ -78,18 +80,6 @@ function leerSesion(req) {
   }
 }
 
-// ¿Está en el servidor y tiene un rol válido? Usa el bot del ranking.
-async function comprobarAcceso(userId) {
-  const r = await fetch(`${API}/guilds/${GUILD}/members/${userId}`, {
-    headers: { Authorization: `Bot ${env('DISCORD_TOKEN')}` },
-  });
-  if (r.status === 404) return { acceso: false, motivo: 'no_miembro' };
-  if (!r.ok) throw new Error(`Discord ${r.status} al comprobar el miembro`);
-  const m = await r.json();
-  const roles = String(process.env.DISCORD_ROLES_ACCESO || '').split(',').map((s) => s.trim()).filter(Boolean);
-  if (roles.length && !(m.roles || []).some((x) => roles.includes(x))) return { acceso: false, motivo: 'sin_rol', nick: m.nick };
-  return { acceso: true, nick: m.nick };
-}
 
 function origen(req) {
   const u = new URL(req.url);
@@ -249,7 +239,8 @@ async function admin(ruta, req, store, extra) {
 
 const idCaptura = (v) => (/^[\w-]{1,48}$/.test(v || '') ? v : null);
 
-export const crearManejador = (obtenerStore) => async (req) => {
+export const crearManejador = (obtenerStore, opciones = {}) => async (req) => {
+  if (opciones.comprobarAcceso) comprobarAcceso = opciones.comprobarAcceso;
   const ruta = new URL(req.url).pathname.replace(/\/+$/, '');
   try {
     if (ruta === '/api/auth/login') return await login(req);
@@ -276,14 +267,28 @@ export const crearManejador = (obtenerStore) => async (req) => {
 
     if (ruta === '/api/analisis') return await analisis(req, store, s, extra);
 
+    // Clave personal del AGX Coach (indicador de ATAS)
+    if (ruta === '/api/coach/clave') {
+      if (req.method === 'GET') return json(await estadoClaveCoach(store, s.id), 200, extra);
+      if (req.method === 'POST') return json({ ...(await crearClaveCoach(store, s.id)), conectado: true }, 200, extra);
+      if (req.method === 'DELETE') { await borrarClaveCoach(store, s.id); return json({ conectado: false }, 200, extra); }
+    }
+
     if (ruta === '/api/datos') {
       const k = `u/${s.id}/datos`;
-      if (req.method === 'GET') return json({ datos: await datosConComentarios(store, s.id) }, 200, extra);
+      if (req.method === 'GET') {
+        // Entran en el diario las operaciones que ha mandado el Coach desde la última vez
+        const d = await store.get(k, { type: 'json' });
+        if (d && mezclarOpsCoach(d, await store.get(`u/${s.id}/coach`, { type: 'json' }))) await store.setJSON(k, d);
+        return json({ datos: await datosConComentarios(store, s.id) }, 200, extra);
+      }
       if (req.method === 'PUT' || req.method === 'POST') {
         const txt = await req.text();
         if (txt.length > MAX_DATOS) return json({ error: 'demasiado_grande' }, 413);
         const d = JSON.parse(txt);
         if (!d || typeof d !== 'object' || !Array.isArray(d.trades)) return json({ error: 'datos_no_validos' }, 400);
+        // Si el Coach ha mandado operaciones que este navegador aún no había visto, no se pierden al guardar
+        mezclarOpsCoach(d, await store.get(`u/${s.id}/coach`, { type: 'json' }));
         await store.setJSON(k, d);
         await store.setJSON(`u/${s.id}/perfil`, { nombre: s.nombre, avatar: s.avatar, ultimaVez: new Date().toISOString() });
         return json({ ok: true, guardado: new Date().toISOString() }, 200, extra);
@@ -320,4 +325,4 @@ export const crearManejador = (obtenerStore) => async (req) => {
 // Consistencia fuerte: lo que guarda el alumno se lee al momento (la eventual tarda hasta 60 s y podía devolver datos viejos)
 export default crearManejador(() => getStore({ name: 'alumnos-agx', consistency: 'strong' }));
 
-export const config = { path: ['/api/auth/*', '/api/yo', '/api/datos', '/api/captura', '/api/analisis', '/api/admin/*'] };
+export const config = { path: ['/api/auth/*', '/api/yo', '/api/datos', '/api/captura', '/api/analisis', '/api/admin/*', '/api/coach/clave'] };

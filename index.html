@@ -1429,6 +1429,9 @@ a.hoy-card:hover{--k-borde:var(--violeta)}
 .cta-aviso .cta-pista span{background:var(--ambar)}
 .cta-datos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:0}
 .cta-datos div{display:flex;flex-direction:column;gap:1px}
+.coach-clave{margin:0 0 14px}
+.coach-fila{display:flex;gap:8px;align-items:center}
+.coach-fila input{flex:1;min-width:0;font-family:ui-monospace,Consolas,monospace;font-size:13px}
 .cta-datos dt{font-size:11.5px;color:var(--tinta-2)}
 .cta-datos dd{margin:0;font-size:15.5px;font-weight:750;font-variant-numeric:tabular-nums}
 .cta-form select{width:100%;min-height:42px;padding:8px 12px;border-radius:10px;color:var(--tinta);font-size:15px}
@@ -6318,6 +6321,7 @@ function vistaPlan(){
     </form>
     <div class="plan-col">
       ${panelCuenta()}
+      ${!ro && SERVIDOR?`<section class="panel entra" aria-labelledby="t-coach"><div class="panel-cab"><h2 id="t-coach">AGX Coach en ATAS</h2><span class="panel-meta">Tu plan vigilado en directo</span></div><div class="panel-cuerpo" id="coach-cuerpo" aria-live="polite"><p class="ayuda">Cargando…</p></div></section>`:''}
       <section class="panel entra" aria-labelledby="t-cumple"><div class="panel-cab"><h2 id="t-cumple">Cumplimiento</h2><span class="panel-meta">Últimos 30 días</span></div><div id="cumple"></div></section>
       <section class="panel entra panel-ia" aria-labelledby="t-ia"><div class="panel-cab"><h2 id="t-ia"><span class="ia-chip">IA</span>Agente del plan</h2><span class="panel-meta">Revisa ${ro?'sus':'tus'} días contra ${ro?'su':'tu'} plan</span></div><div id="ia-cuerpo" aria-live="polite"></div></section>
     </div>
@@ -6326,12 +6330,53 @@ function vistaPlan(){
 function trasPlan(){
   const quien=REV?REV.id:'yo';
   if(informesDe!==quien){ informesCache=null; informesDe=null; }
-  pintarCumple(); pintarIA();
+  pintarCumple(); pintarIA(); pintarCoach();
   const f=$('#form-plan');
   if(f && !REV) f.addEventListener('submit',e=>{ e.preventDefault(); guardarPlan(); });
   if(f && !REV) f.addEventListener('input',()=>{ const s=$('#pl-estado'); if(s) s.textContent='Cambios sin guardar'; });
   const fc=$('#form-cuenta'); if(fc) fc.addEventListener('submit',e=>{ e.preventDefault(); guardarCuenta(); });
 }
+/* AGX Coach: clave personal para que el indicador de ATAS lea el plan y mande las operaciones al diario */
+let coachEstado=null, coachClaveNueva=null;
+async function pintarCoach(recargar){
+  const el=$('#coach-cuerpo'); if(!el) return;
+  if(recargar || !coachEstado){
+    try{ const r=await fetch('/api/coach/clave',{credentials:'same-origin',cache:'no-store'}); if(!r.ok) throw new Error(r.status); coachEstado=await r.json(); }
+    catch(e){ el.innerHTML='<p class="vacio">No se ha podido cargar el estado del Coach. Recarga la página.</p>'; return; }
+  }
+  const c=coachEstado, sinPlan=!planGuardado(planNormal(state.plan));
+  const nueva=coachClaveNueva?`<div class="coach-clave"><p class="pl-sub">Tu clave (cópiala ahora: no se vuelve a mostrar)</p>
+      <div class="coach-fila"><input type="text" id="coach-clave" readonly value="${esc(coachClaveNueva)}" aria-label="Clave del AGX Coach"><button type="button" class="boton" data-accion="coach-copiar">Copiar</button></div>
+      <p class="ayuda">En ATAS, abre los ajustes del indicador <b>AGX Coach</b> y pégala en «Clave AGX».</p></div>`:'';
+  if(!c.conectado){
+    el.innerHTML=`<p>El indicador <b>AGX Coach</b> lee las reglas de tu plan y te avisa en el gráfico mientras operas: pérdida del día, operaciones, pérdidas seguidas, pausa tras una pérdida y horario.</p>
+      <p class="ayuda">Al conectarlo, ATAS mandará a tu diario cada operación que cierres (instrumento, dirección, contratos, precios, hora y resultado). Solo tú y Alex la veis. Puedes desconectarlo cuando quieras.</p>
+      ${sinPlan?'<p class="ayuda"><b>Guarda antes tu plan</b>: sin reglas, el Coach solo te enseña el resultado del día.</p>':''}
+      <div class="pl-pie"><span></span><button type="button" class="boton" data-accion="coach-conectar">Conectar ATAS</button></div>`;
+    return;
+  }
+  el.innerHTML=`${nueva}<dl class="cta-datos"><div><dt>Estado</dt><dd>${c.ultimaVez?'Conectado':'Esperando a ATAS'}</dd></div><div><dt>Última conexión</dt><dd>${c.ultimaVez?fechaLarga(c.ultimaVez)+' '+hhmm(horaEn(Date.parse(c.ultimaVez),ZONA_NAV)):MENOS}</dd></div>${c.version?`<div><dt>Versión</dt><dd>${esc(c.version)}</dd></div>`:''}</dl>
+    <p class="ayuda">Las operaciones que cierres en ATAS aparecen en tu diario al abrirlo. Después solo te queda ponerles el setup y la nota.</p>
+    <div class="pl-pie"><button type="button" class="enlace" data-accion="coach-desconectar">Desconectar</button><button type="button" class="boton sec" data-accion="coach-conectar">Crear clave nueva</button></div>`;
+}
+async function coachConectar(){
+  if(coachEstado && coachEstado.conectado && !confirmarSuave('La clave que tienes en ATAS dejará de funcionar. ¿Crear una nueva?')) return;
+  try{
+    const r=await fetch('/api/coach/clave',{method:'POST',credentials:'same-origin'}); if(!r.ok) throw new Error(r.status);
+    const b=await r.json(); coachClaveNueva=b.clave; coachEstado={conectado:true,creado:b.creado,ultimaVez:null};
+    await pintarCoach(); const i=$('#coach-clave'); if(i){ i.focus(); i.select(); }
+  }catch(e){ toast('No se ha podido crear la clave. Inténtalo otra vez.'); }
+}
+async function coachDesconectar(){
+  if(!confirmarSuave('ATAS dejará de mandar operaciones a tu diario. Las que ya están se quedan. ¿Desconectar?')) return;
+  try{ const r=await fetch('/api/coach/clave',{method:'DELETE',credentials:'same-origin'}); if(!r.ok) throw new Error(r.status); coachClaveNueva=null; coachEstado={conectado:false}; pintarCoach(); toast('AGX Coach desconectado'); }
+  catch(e){ toast('No se ha podido desconectar. Inténtalo otra vez.'); }
+}
+async function coachCopiar(){
+  const i=$('#coach-clave'); if(!i) return;
+  try{ await navigator.clipboard.writeText(i.value); toast('Clave copiada'); }catch(e){ i.focus(); i.select(); toast('Selecciona la clave y cópiala con Ctrl+C'); }
+}
+function confirmarSuave(msg){ return window.confirm(msg); }
 function guardarPlan(){
   const v=id=>{ const x=$('#'+id); return x?x.value:''; }, n=id=>{ const x=num(v(id)); return isFinite(x)&&x>0?x:null; };
   const marcados=nm=>$$(`input[name="${nm}"]:checked`).map(i=>i.value);
@@ -7921,6 +7966,9 @@ document.addEventListener('click',e=>{
     case 'guardar-rut': guardarRutina(); break;
     case 'editar-op': abrirCajon(b,b.dataset.id); break;
     case 'completar-sig': { const t=incompletas()[0]; if(t) abrirCajon(b,t.id); } break;
+    case 'coach-conectar': coachConectar(); break;
+    case 'coach-desconectar': coachDesconectar(); break;
+    case 'coach-copiar': coachCopiar(); break;
     case 'plan-dia': diaPlanSel=b.dataset.fecha; pintarCumple(); pintarIA(); { const s=$(`[data-accion="plan-dia"][data-fecha="${diaPlanSel}"]`); if(s) s.focus(); } break;
     case 'analizar': pedirAnalisis(b.dataset.tipo==='semana'?'semana':'dia',b.dataset.fecha||diasOperados().slice(-1)[0]); break;
     case 'paleta': abrirPaleta(); break;
