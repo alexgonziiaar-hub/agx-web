@@ -1441,6 +1441,8 @@ a.hoy-card:hover{--k-borde:var(--violeta)}
 .desc-pasos{margin:0 0 12px;padding-left:20px}
 .desc-pasos li{margin:4px 0}
 .desc-pasos code{font-family:ui-monospace,Consolas,monospace;font-size:13px;user-select:all}
+.desc-ayuda{margin:12px 0 0}
+.desc-ayuda summary{cursor:pointer;font-weight:600}
 .desc-subir{display:grid;gap:8px;margin-top:14px;padding-top:14px;border-top:1px solid var(--linea, rgba(127,127,127,.25))}
 .cta-datos dt{font-size:11.5px;color:var(--tinta-2)}
 .cta-datos dd{margin:0;font-size:15.5px;font-weight:750;font-variant-numeric:tabular-nums}
@@ -6409,13 +6411,28 @@ async function pintarDescargas(recargar){
   const lista=descLista.length?`<ul class="desc-lista">${descLista.map(d=>`<li><div><b>${esc(d.nombre)}</b><p class="ayuda">${d.nota?esc(d.nota)+' · ':''}${esc(d.archivo)} · ${kb(d.tamano)} · ${fechaLarga(d.fecha)}</p></div>
       <span class="desc-acc">${adm?`<button type="button" class="enlace" data-accion="desc-quitar" data-archivo="${esc(d.archivo)}">Quitar</button>`:''}<a class="boton" href="/api/descargas?archivo=${encodeURIComponent(d.archivo)}" download="${esc(d.archivo)}">Descargar</a></span></li>`).join('')}</ul>`
     :`<p class="vacio">${adm?'Todavía no has subido ningún indicador. Súbelos abajo y les aparecerán a todos los alumnos.':'Alex todavía no ha subido los indicadores. Pregúntale en Discord.'}</p>`;
-  const pasos=descLista.length?`<p class="pl-sub">Cómo instalarlos</p><ol class="desc-pasos">
-      <li>Cierra ATAS.</li>
-      <li>Pulsa <b>Windows + R</b>, escribe <code>%APPDATA%\\ATAS\\Indicators</code> y pulsa Intro.</li>
-      <li>Copia ahí los archivos <b>.dll</b> que has descargado. Si bajaste un .zip, descomprímelo antes.</li>
-      <li>Abre ATAS y, en tu gráfico, ve a <b>Indicadores</b>, busca <b>AGX</b> y añádelo.</li>
-      <li>Para el <b>AGX Coach</b>, pega tu clave en «Clave AGX» (la creas en el panel de abajo).</li></ol>
-    <p class="ayuda">¿No aparece? Comprueba que el archivo termina en .dll (no en .dll.txt ni .zip) y que ATAS está actualizado. Si Windows lo bloquea, haz clic derecho en el archivo, ve a Propiedades y marca «Desbloquear».</p>`:'';
+  const pasos=descLista.length?`<p class="pl-sub">Paso 1 · Instálalo (solo la primera vez)</p><ol class="desc-pasos">
+      <li>Pulsa <b>Descargar</b>. El archivo se guarda en tu carpeta <b>Descargas</b>.</li>
+      <li><b>Cierra ATAS</b> del todo.</li>
+      <li>Pulsa a la vez las teclas <b>Windows + R</b>. En la ventanita que sale, pega esto y pulsa Intro: <code>%APPDATA%\\ATAS\\Indicators</code> <button type="button" class="enlace" data-accion="desc-ruta">Copiar</button></li>
+      <li>Se abre una carpeta. Arrastra ahí el archivo <b>AgxCoach.dll</b> desde Descargas.</li>
+      <li>Vuelve a abrir ATAS.</li></ol>
+    <p class="pl-sub">Paso 2 · Ponlo en tu gráfico</p><ol class="desc-pasos" start="6">
+      <li>Abre el gráfico con el que operas, con tu cuenta seleccionada.</li>
+      <li>Pulsa <b>Indicadores</b> en la barra de arriba del gráfico, escribe <b>AGX Coach</b> en el buscador, añádelo y pulsa <b>Aceptar</b>. Arriba a la izquierda del gráfico aparece el panel del Coach.</li></ol>
+    <p class="pl-sub">Paso 3 · Conéctalo con tu diario</p><ol class="desc-pasos" start="8">
+      <li>Rellena tu plan en esta página y pulsa <b>Guardar plan</b>. El Coach vigila esas reglas.</li>
+      <li>En el panel <b>AGX Coach en ATAS</b> (aquí abajo) pulsa <b>Conectar ATAS</b> y luego <b>Copiar</b>.</li>
+      <li>En ATAS, vuelve a <b>Indicadores</b>, pulsa sobre <b>AGX Coach</b>, pega la clave en <b>«Clave AGX»</b> y pulsa <b>Aceptar</b>.</li></ol>
+    <p class="pl-sub">Paso 4 · Comprueba que funciona</p>
+    <p class="ayuda">En el panel del gráfico tiene que poner <b>«Plan de tu diario cargado»</b>, y aquí abajo, <b>«Conectado»</b>. A partir de ahí, cada operación que cierres entra sola en tu diario.</p>
+    <details class="desc-ayuda"><summary>Si algo no sale</summary><ul class="desc-pasos">
+      <li><b>No aparece AGX Coach en la lista:</b> mira que el archivo esté en la carpeta del paso 3 y que termine en .dll (no en .dll.txt). Actualiza ATAS y vuelve a abrirlo. Si Windows lo bloquea: clic derecho en el archivo, Propiedades, marca «Desbloquear».</li>
+      <li><b>«Clave no válida o anulada»:</b> pulsa «Crear clave nueva» aquí abajo y pega la nueva.</li>
+      <li><b>«Conectado, pero aún no has guardado tu plan»:</b> guarda tu plan en esta página.</li>
+      <li><b>«Sin acceso a la comunidad AGX»:</b> tu Discord no tiene acceso. Escribe a Alex.</li>
+      <li><b>Sale un error al abrir los ajustes del indicador:</b> cierra ATAS, vuelve a abrirlo y repite el paso 10.</li>
+      <li><b>No apunta operaciones:</b> el Coach solo mira la cuenta seleccionada en ese gráfico. Opera con esa cuenta.</li></ul></details>`:'';
   const subir=adm?`<form class="desc-subir" id="desc-form"><p class="pl-sub">Subir o actualizar un indicador (solo tú ves esto)</p>
       <input type="file" id="desc-archivo" accept=".dll,.zip" required aria-label="Archivo del indicador">
       <input type="text" id="desc-nombre" maxlength="60" placeholder="Nombre que verán los alumnos, p. ej. AGX Coach" aria-label="Nombre">
@@ -8037,6 +8054,7 @@ document.addEventListener('click',e=>{
     case 'coach-desconectar': coachDesconectar(); break;
     case 'coach-copiar': coachCopiar(); break;
     case 'desc-quitar': descQuitar(b.dataset.archivo); break;
+    case 'desc-ruta': navigator.clipboard.writeText('%APPDATA%\\ATAS\\Indicators').then(()=>toast('Ruta copiada'),()=>toast('Selecciona la ruta y cópiala con Ctrl+C')); break;
     case 'plan-optimo': aplicarOptimo(); break;
     case 'plan-dia': diaPlanSel=b.dataset.fecha; pintarCumple(); pintarIA(); { const s=$(`[data-accion="plan-dia"][data-fecha="${diaPlanSel}"]`); if(s) s.focus(); } break;
     case 'analizar': pedirAnalisis(b.dataset.tipo==='semana'?'semana':'dia',b.dataset.fecha||diasOperados().slice(-1)[0]); break;
