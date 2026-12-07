@@ -6,6 +6,7 @@
 //   /api/datos          -> GET / PUT del diario y el progreso del alumno
 //   /api/captura?id=    -> GET / PUT / DELETE de las capturas de ATAS
 //   /api/analisis       -> GET informes del plan / POST pedir un análisis al agente de IA
+//   /api/descargas      -> indicadores AGX para ATAS (lista, o ?archivo= para bajarlo)
 //   /api/admin/...      -> solo Alex: lista de alumnos, sus capturas, sus comentarios y sus informes
 // Solo entra quien está en el servidor de Discord (y, si DISCORD_ROLES_ACCESO tiene IDs, quien tenga uno de esos roles).
 import { getStore } from '@netlify/blobs';
@@ -239,6 +240,58 @@ async function admin(ruta, req, store, extra) {
 
 const idCaptura = (v) => (/^[\w-]{1,48}$/.test(v || '') ? v : null);
 
+// Descargas para los alumnos (indicadores de ATAS). Alex las sube desde la web; no van en el repositorio, que es público.
+const MAX_DESCARGA = 4.5e6;
+const K_INDICE = 'descargas/indice';
+const nombreArchivo = (v) => (/^[\w][\w .()-]{0,58}\.(dll|zip)$/i.test(v || '') ? v : null);
+const leerIndice = async (store) => (await store.get(K_INDICE, { type: 'json' })) || [];
+
+async function descargas(req, store, extra) {
+  const archivo = new URL(req.url).searchParams.get('archivo');
+  const indice = await leerIndice(store);
+  if (!archivo) return json({ descargas: indice }, 200, extra);
+  const d = indice.find((x) => x.archivo === archivo);
+  const b = d && (await store.get(`descargas/f/${d.archivo}`, { type: 'arrayBuffer' }));
+  if (!b) return json({ error: 'no_existe' }, 404);
+  return new Response(b, {
+    headers: {
+      'Content-Type': 'application/octet-stream',
+      'Content-Disposition': `attachment; filename="${d.archivo.replace(/[^\w .()-]/g, '_')}"`,
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+    },
+  });
+}
+
+async function adminDescarga(req, store, extra) {
+  const u = new URL(req.url);
+  const archivo = nombreArchivo(u.searchParams.get('archivo'));
+  if (!archivo) return json({ error: 'nombre_no_valido' }, 400);
+  let indice = await leerIndice(store);
+  if (req.method === 'DELETE') {
+    await store.delete(`descargas/f/${archivo}`);
+    indice = indice.filter((x) => x.archivo !== archivo);
+    await store.setJSON(K_INDICE, indice);
+    return json({ descargas: indice }, 200, extra);
+  }
+  if (req.method !== 'PUT') return json({ error: 'no_encontrado' }, 404);
+  const b = new Uint8Array(await req.arrayBuffer());
+  if (!b.length || b.length > MAX_DESCARGA) return json({ error: 'tamano_no_valido' }, 413);
+  const esDll = /\.dll$/i.test(archivo);
+  if (esDll ? !(b[0] === 0x4d && b[1] === 0x5a) : !(b[0] === 0x50 && b[1] === 0x4b)) return json({ error: 'archivo_no_valido' }, 400);
+  await store.set(`descargas/f/${archivo}`, b);
+  const d = {
+    archivo,
+    nombre: String(u.searchParams.get('nombre') || archivo.replace(/\.(dll|zip)$/i, '')).trim().slice(0, 60),
+    nota: String(u.searchParams.get('nota') || '').trim().slice(0, 200),
+    tamano: b.length,
+    fecha: new Date().toISOString(),
+  };
+  indice = [d, ...indice.filter((x) => x.archivo !== archivo)];
+  await store.setJSON(K_INDICE, indice);
+  return json({ descargas: indice }, 200, extra);
+}
+
 export const crearManejador = (obtenerStore, opciones = {}) => async (req) => {
   if (opciones.comprobarAcceso) comprobarAcceso = opciones.comprobarAcceso;
   const ruta = new URL(req.url).pathname.replace(/\/+$/, '');
@@ -260,8 +313,11 @@ export const crearManejador = (obtenerStore, opciones = {}) => async (req) => {
     if (!s.acceso) return json({ error: 'sin_acceso', motivo: s.motivo }, 403, extra);
     const store = obtenerStore();
 
+    if (ruta === '/api/descargas' && req.method === 'GET') return await descargas(req, store, extra);
+
     if (ruta.startsWith('/api/admin/')) {
       if (!esAdmin(s.id)) return json({ error: 'solo_admin' }, 403);
+      if (ruta === '/api/admin/descarga') return await adminDescarga(req, store, extra);
       return await admin(ruta, req, store, extra);
     }
 
@@ -325,4 +381,4 @@ export const crearManejador = (obtenerStore, opciones = {}) => async (req) => {
 // Consistencia fuerte: lo que guarda el alumno se lee al momento (la eventual tarda hasta 60 s y podía devolver datos viejos)
 export default crearManejador(() => getStore({ name: 'alumnos-agx', consistency: 'strong' }));
 
-export const config = { path: ['/api/auth/*', '/api/yo', '/api/datos', '/api/captura', '/api/analisis', '/api/admin/*', '/api/coach/clave'] };
+export const config = { path: ['/api/auth/*', '/api/yo', '/api/datos', '/api/captura', '/api/analisis', '/api/admin/*', '/api/coach/clave', '/api/descargas'] };

@@ -1432,6 +1432,16 @@ a.hoy-card:hover{--k-borde:var(--violeta)}
 .coach-clave{margin:0 0 14px}
 .coach-fila{display:flex;gap:8px;align-items:center}
 .coach-fila input{flex:1;min-width:0;font-family:ui-monospace,Consolas,monospace;font-size:13px}
+.desc-lista{list-style:none;margin:0 0 14px;padding:0;display:flex;flex-direction:column;gap:8px}
+.desc-lista li{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:10px 12px;border-radius:10px;background:var(--hundido)}
+.desc-lista li div{min-width:0}
+.desc-lista b{display:block}
+.desc-lista .ayuda{margin:2px 0 0}
+.desc-acc{display:flex;gap:8px;align-items:center;flex-shrink:0}
+.desc-pasos{margin:0 0 12px;padding-left:20px}
+.desc-pasos li{margin:4px 0}
+.desc-pasos code{font-family:ui-monospace,Consolas,monospace;font-size:13px;user-select:all}
+.desc-subir{display:grid;gap:8px;margin-top:14px;padding-top:14px;border-top:1px solid var(--linea, rgba(127,127,127,.25))}
 .cta-datos dt{font-size:11.5px;color:var(--tinta-2)}
 .cta-datos dd{margin:0;font-size:15.5px;font-weight:750;font-variant-numeric:tabular-nums}
 .cta-form select{width:100%;min-height:42px;padding:8px 12px;border-radius:10px;color:var(--tinta);font-size:15px}
@@ -6271,6 +6281,7 @@ function vistaPlan(){
     </form>
     <div class="plan-col">
       <section class="panel entra" aria-labelledby="t-optimo"><div class="panel-cab"><h2 id="t-optimo">${ro?'Sus':'Tus'} límites óptimos</h2><span class="panel-meta">Hechos con ${ro?'sus':'tus'} operaciones</span></div><div id="optimo"></div></section>
+      ${!ro && SERVIDOR?`<section class="panel entra" aria-labelledby="t-desc"><div class="panel-cab"><h2 id="t-desc">Indicadores AGX para ATAS</h2><span class="panel-meta">Descárgalos e instálalos</span></div><div class="panel-cuerpo" id="desc-cuerpo" aria-live="polite"><p class="ayuda">Cargando…</p></div></section>`:''}
       ${!ro && SERVIDOR?`<section class="panel entra" aria-labelledby="t-coach"><div class="panel-cab"><h2 id="t-coach">AGX Coach en ATAS</h2><span class="panel-meta">Tu plan vigilado en directo</span></div><div class="panel-cuerpo" id="coach-cuerpo" aria-live="polite"><p class="ayuda">Cargando…</p></div></section>`:''}
       <section class="panel entra" aria-labelledby="t-cumple"><div class="panel-cab"><h2 id="t-cumple">Cumplimiento</h2><span class="panel-meta">Últimos 30 días</span></div><div id="cumple"></div></section>
       <section class="panel entra panel-ia" aria-labelledby="t-ia"><div class="panel-cab"><h2 id="t-ia"><span class="ia-chip">IA</span>Agente del plan</h2><span class="panel-meta">Revisa ${ro?'sus':'tus'} días contra ${ro?'su':'tu'} plan</span></div><div id="ia-cuerpo" aria-live="polite"></div></section>
@@ -6337,7 +6348,7 @@ function aplicarOptimo(){
 function trasPlan(){
   const quien=REV?REV.id:'yo';
   if(informesDe!==quien){ informesCache=null; informesDe=null; }
-  pintarCumple(); pintarIA(); pintarCoach(); pintarOptimo();
+  pintarCumple(); pintarIA(); pintarDescargas(); pintarCoach(); pintarOptimo();
   const f=$('#form-plan');
   if(f && !REV) f.addEventListener('submit',e=>{ e.preventDefault(); guardarPlan(); });
   if(f && !REV) f.addEventListener('input',()=>{ const s=$('#pl-estado'); if(s) s.textContent='Cambios sin guardar'; });
@@ -6354,7 +6365,7 @@ async function pintarCoach(recargar){
   const c=coachEstado, sinPlan=!planGuardado(planNormal(state.plan));
   const nueva=coachClaveNueva?`<div class="coach-clave"><p class="pl-sub">Tu clave (cópiala ahora: no se vuelve a mostrar)</p>
       <div class="coach-fila"><input type="text" id="coach-clave" readonly value="${esc(coachClaveNueva)}" aria-label="Clave del AGX Coach"><button type="button" class="boton" data-accion="coach-copiar">Copiar</button></div>
-      <p class="ayuda">En ATAS, abre los ajustes del indicador <b>AGX Coach</b> y pégala en «Clave AGX».</p></div>`:'';
+      <p class="ayuda">En ATAS, abre los ajustes del indicador <b>AGX Coach</b> y pégala en «Clave AGX». Si no te sale el indicador, instálalo desde «Indicadores AGX para ATAS».</p></div>`:'';
   if(!c.conectado){
     el.innerHTML=`<p>El indicador <b>AGX Coach</b> lee las reglas de tu plan y te avisa en el gráfico mientras operas: pérdida del día, operaciones, pérdidas seguidas, pausa tras una pérdida y horario.</p>
       <p class="ayuda">Al conectarlo, ATAS mandará a tu diario cada operación que cierres (instrumento, dirección, contratos, precios, hora y resultado). Solo tú y Alex la veis. Puedes desconectarlo cuando quieras.</p>
@@ -6384,6 +6395,53 @@ async function coachDesconectar(){
 async function coachCopiar(){
   const i=$('#coach-clave'); if(!i) return;
   try{ await navigator.clipboard.writeText(i.value); toast('Clave copiada'); }catch(e){ i.focus(); i.select(); toast('Selecciona la clave y cópiala con Ctrl+C'); }
+}
+/* Descargas: indicadores AGX para ATAS. Alex los sube desde aquí y los alumnos los bajan (no van en el repositorio). */
+let descLista=null;
+async function pintarDescargas(recargar){
+  const el=$('#desc-cuerpo'); if(!el) return;
+  if(recargar || !descLista){
+    try{ const r=await fetch('/api/descargas',{credentials:'same-origin',cache:'no-store'}); if(!r.ok) throw new Error(r.status); descLista=(await r.json()).descargas||[]; }
+    catch(e){ el.innerHTML='<p class="vacio">No se han podido cargar las descargas. Recarga la página.</p>'; return; }
+  }
+  const adm=!!(YO && YO.admin);
+  const kb=n=>n>=1e6?(n/1e6).toFixed(1).replace('.',',')+' MB':Math.max(1,Math.round(n/1024))+' KB';
+  const lista=descLista.length?`<ul class="desc-lista">${descLista.map(d=>`<li><div><b>${esc(d.nombre)}</b><p class="ayuda">${d.nota?esc(d.nota)+' · ':''}${esc(d.archivo)} · ${kb(d.tamano)} · ${fechaLarga(d.fecha)}</p></div>
+      <span class="desc-acc">${adm?`<button type="button" class="enlace" data-accion="desc-quitar" data-archivo="${esc(d.archivo)}">Quitar</button>`:''}<a class="boton" href="/api/descargas?archivo=${encodeURIComponent(d.archivo)}" download="${esc(d.archivo)}">Descargar</a></span></li>`).join('')}</ul>`
+    :`<p class="vacio">${adm?'Todavía no has subido ningún indicador. Súbelos abajo y les aparecerán a todos los alumnos.':'Alex todavía no ha subido los indicadores. Pregúntale en Discord.'}</p>`;
+  const pasos=descLista.length?`<p class="pl-sub">Cómo instalarlos</p><ol class="desc-pasos">
+      <li>Cierra ATAS.</li>
+      <li>Pulsa <b>Windows + R</b>, escribe <code>%APPDATA%\\ATAS\\Indicators</code> y pulsa Intro.</li>
+      <li>Copia ahí los archivos <b>.dll</b> que has descargado. Si bajaste un .zip, descomprímelo antes.</li>
+      <li>Abre ATAS y, en tu gráfico, ve a <b>Indicadores</b>, busca <b>AGX</b> y añádelo.</li>
+      <li>Para el <b>AGX Coach</b>, pega tu clave en «Clave AGX» (la creas en el panel de abajo).</li></ol>
+    <p class="ayuda">¿No aparece? Comprueba que el archivo termina en .dll (no en .dll.txt ni .zip) y que ATAS está actualizado. Si Windows lo bloquea, haz clic derecho en el archivo, ve a Propiedades y marca «Desbloquear».</p>`:'';
+  const subir=adm?`<form class="desc-subir" id="desc-form"><p class="pl-sub">Subir o actualizar un indicador (solo tú ves esto)</p>
+      <input type="file" id="desc-archivo" accept=".dll,.zip" required aria-label="Archivo del indicador">
+      <input type="text" id="desc-nombre" maxlength="60" placeholder="Nombre que verán los alumnos, p. ej. AGX Coach" aria-label="Nombre">
+      <input type="text" id="desc-nota" maxlength="200" placeholder="Nota opcional, p. ej. versión 1.0" aria-label="Nota">
+      <p class="ayuda">Si subes un archivo con el mismo nombre, sustituye al anterior. Máximo 4 MB. Tus archivos de ATAS están en %APPDATA%\\ATAS\\Indicators.</p>
+      <div class="pl-pie"><span id="desc-estado" class="ayuda"></span><button type="submit" class="boton">Subir</button></div></form>`:'';
+  el.innerHTML=lista+pasos+subir;
+  const f=$('#desc-form'); if(f) f.addEventListener('submit',e=>{ e.preventDefault(); descSubir(); });
+}
+async function descSubir(){
+  const a=$('#desc-archivo').files[0], st=$('#desc-estado'); if(!a) return;
+  const nombre=a.name.replace(/^AGX \(\d+\)\.dll$/i,'AGX.dll');
+  if(!/^[\w][\w .()-]{0,58}\.(dll|zip)$/i.test(nombre)){ st.textContent='El nombre del archivo solo puede tener letras, números, espacios, puntos y guiones, y acabar en .dll o .zip.'; return; }
+  if(a.size>4.5e6){ st.textContent='El archivo pasa de 4 MB.'; return; }
+  st.textContent='Subiendo…';
+  const q=new URLSearchParams({archivo:nombre,nombre:$('#desc-nombre').value.trim(),nota:$('#desc-nota').value.trim()});
+  try{
+    const r=await fetch('/api/admin/descarga?'+q,{method:'PUT',credentials:'same-origin',body:a}); const b=await r.json();
+    if(!r.ok) throw new Error(b.error||r.status);
+    descLista=b.descargas; pintarDescargas(); toast('Indicador subido');
+  }catch(e){ st.textContent='No se ha podido subir ('+e.message+').'; }
+}
+async function descQuitar(archivo){
+  if(!archivo || !confirmarSuave(`Los alumnos dejarán de ver ${archivo}. ¿Quitarlo?`)) return;
+  try{ const r=await fetch('/api/admin/descarga?archivo='+encodeURIComponent(archivo),{method:'DELETE',credentials:'same-origin'}); const b=await r.json(); if(!r.ok) throw new Error(b.error||r.status); descLista=b.descargas; pintarDescargas(); toast('Quitado'); }
+  catch(e){ toast('No se ha podido quitar.'); }
 }
 function confirmarSuave(msg){ return window.confirm(msg); }
 function guardarPlan(){
@@ -7978,6 +8036,7 @@ document.addEventListener('click',e=>{
     case 'coach-conectar': coachConectar(); break;
     case 'coach-desconectar': coachDesconectar(); break;
     case 'coach-copiar': coachCopiar(); break;
+    case 'desc-quitar': descQuitar(b.dataset.archivo); break;
     case 'plan-optimo': aplicarOptimo(); break;
     case 'plan-dia': diaPlanSel=b.dataset.fecha; pintarCumple(); pintarIA(); { const s=$(`[data-accion="plan-dia"][data-fecha="${diaPlanSel}"]`); if(s) s.focus(); } break;
     case 'analizar': pedirAnalisis(b.dataset.tipo==='semana'?'semana':'dia',b.dataset.fecha||diasOperados().slice(-1)[0]); break;
